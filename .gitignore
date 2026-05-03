@@ -1,0 +1,152 @@
+# ============================================================
+#  .gitignore — Dhan Options & Futures Data Pipeline
+#  Files and folders excluded from Git version control
+# ============================================================
+
+
+# ── CRITICAL: API CREDENTIALS ────────────────────────────────
+# config.py contains your Dhan access-token and client-id.
+# NEVER commit this file. Use config_template.py instead.
+config.py
+
+# If you use a .env file for credentials
+.env
+.env.local
+.env.production
+secrets.py
+credentials.py
+
+
+# ── DATA FOLDERS ─────────────────────────────────────────────
+# Your actual parquet data — can be hundreds of GB.
+# Users clone the code and fetch their own data.
+DATA/
+data/
+
+# Security master CSV (auto-downloaded at runtime)
+dhan_security_master.csv
+
+
+# ── LOG FILES ─────────────────────────────────────────────────
+# Generated at runtime — not useful in version control
+*.log
+*.txt
+fetch_futures_log.txt
+equity_fetch_log.txt
+add_greeks_log.txt
+fetch_log.txt
+
+
+# ── STATE / CRASH RECOVERY FILES ─────────────────────────────
+# These are machine-specific runtime state files
+equity_fetch_state.json
+fetch_state.json
+*_state.json
+
+
+# ── PYTHON CACHE ──────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.Python
+
+
+# ── VIRTUAL ENVIRONMENTS ──────────────────────────────────────
+venv/
+env/
+.venv/
+.env/
+ENV/
+env.bak/
+venv.bak/
+pythonenv*/
+
+
+# ── JUPYTER NOTEBOOKS (optional — remove if you use notebooks) ─
+# Uncomment if you want to exclude notebooks from Git
+# *.ipynb
+# .ipynb_checkpoints/
+.ipynb_checkpoints/
+
+
+# ── IDE / EDITOR FILES ────────────────────────────────────────
+# VSCode
+.vscode/
+*.code-workspace
+
+# PyCharm / JetBrains
+.idea/
+*.iml
+*.iws
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+
+# ── BUILD / DISTRIBUTION ─────────────────────────────────────
+dist/
+build/
+*.egg-info/
+*.egg
+MANIFEST
+.eggs/
+
+
+# ── TESTING ───────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+
+
+# ── TEMP / SCRATCH FILES ──────────────────────────────────────
+*.tmp
+*.temp
+scratch/
+temp/
+tmp/
+sandbox/
+
+
+# ── PARQUET / DATA FILES (extra safety) ──────────────────────
+# Uncomment if you want to be extra safe
+# *.parquet
+# *.csv
+
+
+# ── EXCEL FILES ───────────────────────────────────────────────
+# STOCKS.xlsx is committed intentionally (it is config, not data)
+# so it is NOT listed here. Add it if you don't want it public:
+# STOCKS.xlsx
