@@ -194,7 +194,7 @@ def load_equity_stock_list(target_stock=None):
     for cap in CAP_CATEGORIES:
         if cap not in xl.sheet_names:
             continue
-        df = xl.parse(cap)
+        df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
         df.columns = [c.strip().lower() for c in df.columns]
         for _, row in df[df["stock_name"].notna()].iterrows():
             name = str(row["stock_name"]).strip().upper()

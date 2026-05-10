@@ -208,7 +208,7 @@ def build_one_month(src_file, dst_file, year, month_num, force=False, label=""):
 
         # ATM rows only (strike_offset = 0) — one timestamp per bar
         atm = (df[df["strike_offset"] == 0]
-               .sort_values("datetime")
+               .sort_values("datetime")  # type: ignore[arg-type]
                .drop_duplicates(subset=["datetime"])
                .reset_index(drop=True))
 
@@ -309,7 +309,7 @@ def build_roll_calendar(year, futures_monthly_files, label=""):
 
             # Last bar close on roll date
             roll_bars = df[dt_series.dt.strftime("%Y-%m-%d") == roll_str]
-            close_old = (float(roll_bars["close"].iloc[-1])
+            close_old = (float(roll_bars["close"].iloc[-1])  # type: ignore[index]
                          if not roll_bars.empty else np.nan)
 
             # First bar close on next trading day
@@ -327,7 +327,7 @@ def build_roll_calendar(year, futures_monthly_files, label=""):
                         ndf     = pd.read_parquet(nf)
                         ndt     = pd.to_datetime(ndf["datetime"])
                         nd_bars = ndf[ndt.dt.strftime("%Y-%m-%d") == nd_str]
-                close_new = (float(nd_bars["close"].iloc[0])
+                close_new = (float(nd_bars["close"].iloc[0])  # type: ignore[index]
                              if not nd_bars.empty else np.nan)
 
             ratio = (
@@ -538,7 +538,7 @@ def _load_equity_stocks(target_stock=None):
     for cap in FUTURES_CONFIG["EQUITY"]["cap_filter"]:
         if cap not in xl.sheet_names:
             continue
-        df = xl.parse(cap)
+        df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
         df.columns = [c.strip().lower() for c in df.columns]
         col = next((c for c in ["stock_name", "name", "symbol", "ticker"]
                     if c in df.columns), None)

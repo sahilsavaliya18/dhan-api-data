@@ -5,10 +5,10 @@
 #
 #  ┌─────────────────────────────────────────────────────────┐
 #  │  PIPELINE ORDER (run in this sequence):                 │
-#  │  1. setup_folders.py  → folders & calendars            │
-#  │  2. fetch_index.py    → NIFTY/SENSEX options           │
-#  │     fetch_equity.py   → equity options                 │
-#  │  3. add_greeks.py     → enriches options with Greeks   │
+#  │  1. setup_folders.py  → folders & calendars             │
+#  │  2. fetch_index.py    → NIFTY/SENSEX options            │
+#  │     fetch_equity.py   → equity options                  │
+#  │  3. add_greeks.py     → enriches options with Greeks    │
 #  │  4. build_rollups.py  → options rollups                │
 #  │  5. fetch_futures.py  → index + equity futures         │
 #  │  6. verify_data.py    → verifies all data              │
