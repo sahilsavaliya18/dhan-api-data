@@ -1,0 +1,157 @@
+# Fix Errors & Optimize `verify_data.py`
+
+## What This File Does
+
+`verify_data.py` is step 6 in a data pipeline. It verifies the integrity of fetched financial data (index options, equity options, index futures, equity futures) by:
+1. Reading calendars & checking every expected parquet file exists
+2. Counting rows, sizes, Greeks presence
+3. Printing an executive summary to console
+4. Exporting a detailed multi-sheet Excel report
+
+---
+
+## Bug Fixes
+
+### Bug 1 — Broken multi-line `if` condition (Line 1144)
+
+```python
+# CURRENT (broken — backslashes inside f-string or bad continuation)
+elif arg.upper() not in ("EQUITY", "INDEX", "FUTURES")                 and not arg.isdigit()                 and arg not in ("--greeks", "--no-excel"):
+```
+
+This is a single very long line that may cause parsing issues depending on the editor/Python version. It should use parenthesized continuation for clarity and safety.
+
+### Bug 2 — Full parquet reads just to count rows (Lines 133, 263, 395, 522)
+
+`pd.read_parquet(file)` loads the **entire file into memory** just to call `len(df)`. Parquet metadata contains the row count — we can read it without loading the data.
+
+### Bug 3 — Repeated `get_index_root()` calls (Line 129)
+
+Inside the `calendar.iterrows()` loop, `get_index_root(index_key)` is called on every iteration but always returns the same value.
+
+### Bug 4 — `calendar.iterrows()` is slow (Line 125)
+
+`iterrows()` on a DataFrame is notoriously slow. Since we only need 3 columns (`date`, `month`, `week`), we should use vectorized column access or `itertuples()`.
+
+### Bug 5 — Redundant `os.path.exists` + `pd.read_parquet` for Greeks check
+
+In `check_greeks()`, we call `os.path.exists()` then immediately try to read the file. The `try/except` already handles missing files — the existence check is redundant overhead.
+
+---
+
+## Performance Optimizations
+
+### Optimization 1 — Eliminate unnecessary full parquet reads (HIGH IMPACT)
+
+**Current**: Every file is fully loaded with `pd.read_parquet()` just to get `len(df)`.
+**Fix**: Use `pq.read_metadata(filepath).num_rows` — reads only the footer (~100 bytes) instead of the entire file (potentially MBs).
+
+> [!IMPORTANT]
+> This is the **single biggest speedup**. For hundreds of parquet files, this avoids loading GBs of data into memory.
+
+| Where | Current | Optimized |
+|---|---|---|
+| `verify_index_year` L133 | `pd.read_parquet()` → `len(df)` | `pq.read_metadata().num_rows` |
+| `verify_equity_stock_year` L263 | `pd.read_parquet()` → `len(df)` | `pq.read_metadata().num_rows` |
+| `verify_futures_index_year` L395 | `pd.read_parquet()` full read | Keep partial — needs `synthetic_future` and `source` columns |
+| `verify_futures_equity_stock_year` L522 | Same as above | Same — keep partial with column selection |
+
+For futures verification (which needs `synthetic_future` and `source` columns), we'll read **only those 2 columns** instead of the full file:
+```python
+df = pd.read_parquet(mf, columns=["synthetic_future", "source"])
+```
+
+### Optimization 2 — Replace `iterrows()` with `itertuples()` (MEDIUM IMPACT)
+
+`itertuples()` is 10-100× faster than `iterrows()` and avoids creating a Series per row.
+
+| Location | Function |
+|---|---|
+| Line 125 | `verify_index_year` — calendar iteration |
+| Line 227 | `load_equity_stock_list` — stock list iteration |
+
+### Optimization 3 — Cache repeated path computations (MEDIUM IMPACT)
+
+- `get_index_root(index_key)` is called inside a loop but returns the same value every time → hoist outside loop
+- `os.path.join()` calls with constant segments → precompute once
+
+### Optimization 4 — Use `set` for column name lookups (LOW IMPACT)
+
+```python
+# Current: list lookup O(n)
+all(c in schema.names for c in GREEK_COLS)
+
+# Optimized: set lookup O(1)
+schema_set = set(schema.names)
+all(c in schema_set for c in GREEK_COLS)
+```
+
+Apply this pattern in `_has_greek_cols()`, `check_greeks()`, and futures verification functions.
+
+### Optimization 5 — Convert `GREEK_COLS` list to frozenset (LOW IMPACT)
+
+```python
+GREEK_COLS_SET = frozenset(GREEK_COLS)  # O(1) membership testing
+```
+
+### Optimization 6 — Localize global references in hot loops (LOW IMPACT)
+
+In the main verification loops, bind `os.path.exists`, `os.path.getsize`, `os.path.join` to local names:
+
+```python
+_exists = os.path.exists
+_getsize = os.path.getsize
+_join = os.path.join
+```
+
+### Optimization 7 — Cache `load_equity_stock_list()` result (LOW IMPACT)
+
+The stock list is loaded twice in `__main__` when both equity options and equity futures are verified. Cache the result.
+
+### Optimization 8 — Avoid re-reading the Excel file for stock list
+
+`pd.ExcelFile()` is called fresh each time. When called multiple times with the same `target_stock`, the result should be cached via `functools.lru_cache` (or manual caching since the arg is mutable).
+
+---
+
+## Proposed Changes
+
+### [MODIFY] [verify_data.py](file:///d:/OneDrive/Desktop/pinecode%20rsi/PYTHON%20AUTOMATE/DHAN_DATA/FETCH_v5/verify_data.py)
+
+1. **Line 1144**: Fix the multi-line condition to use parenthesized continuation
+2. **Lines 58-59**: Add `GREEK_COLS_SET = frozenset(GREEK_COLS)` for O(1) lookups
+3. **Lines 68-77**: Use `set(schema.names)` in `_has_greek_cols()`
+4. **Lines 80-105**: Use `set(df.columns)` in `check_greeks()`, remove redundant `os.path.exists`
+5. **Lines 111-166**: Rewrite `verify_index_year()`:
+   - Use `pq.read_metadata().num_rows` instead of `pd.read_parquet()`
+   - Hoist `get_index_root()` outside loop
+   - Replace `iterrows()` with `itertuples()`
+   - Localize `os.path.*` functions
+6. **Lines 237-317**: Rewrite `verify_equity_stock_year()`:
+   - Use `pq.read_metadata().num_rows` instead of `pd.read_parquet()`
+   - Localize path functions
+7. **Lines 358-447**: Optimize `verify_futures_index_year()`:
+   - Read only needed columns (`synthetic_future`, `source`)
+   - Localize path functions
+8. **Lines 487-571**: Optimize `verify_futures_equity_stock_year()`:
+   - Same column-selective read
+   - Localize path functions
+9. **Lines 210-234**: Replace `iterrows()` with `itertuples()` in `load_equity_stock_list()`
+10. **Lines 1124-1203**: Cache stock list in `__main__`, fix line continuation
+
+---
+
+## Verification Plan
+
+### Automated Tests
+```
+python verify_data.py --no-excel 2025
+```
+Run against one year to confirm:
+- No syntax/runtime errors
+- Output matches expected format
+- Performance improvement is noticeable
+
+### Manual Verification
+- Compare output before and after to ensure identical results
+- Check that Excel export still works: `python verify_data.py 2025`
