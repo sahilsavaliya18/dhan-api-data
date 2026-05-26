@@ -184,19 +184,15 @@ def build_one_month(src_file, dst_file, year, month_num, force=False, label=""):
         return "missing_src"
 
     try:
-        # Read only columns we need — avoids loading all Greek/OI columns
-        needed = ["datetime", "strike_offset", "spot", "synthetic_future",
-                  "days_to_expiry", "open_CE", "high_CE", "low_CE",
-                  "close_CE", "oi_CE"]
-        available = pd.read_parquet(src_file, columns=["datetime"]).columns.tolist()
-        # Expand needed to only existing columns
-        opt_cols = ["datetime", "strike_offset"]
-        for c in ["spot", "synthetic_future", "days_to_expiry",
-                  "open_CE", "high_CE", "low_CE", "close_CE", "oi_CE"]:
-            # Re-read full file with existing columns only
-            opt_cols.append(c)
-
-        df = pd.read_parquet(src_file)
+        # Read only the columns we need — avoids loading all Greek/OI columns
+        needed_cols = ["datetime", "strike_offset", "spot", "synthetic_future",
+                       "days_to_expiry", "open_CE", "high_CE", "low_CE",
+                       "close_CE", "oi_CE"]
+        try:
+            df = pd.read_parquet(src_file, columns=needed_cols)
+        except Exception:
+            # Fallback: some columns might not exist in older files
+            df = pd.read_parquet(src_file)
 
         if "synthetic_future" not in df.columns:
             log.warning(
@@ -296,7 +292,7 @@ def build_roll_calendar(year, futures_monthly_files, label=""):
             continue
 
         try:
-            df        = pd.read_parquet(mf)
+            df        = pd.read_parquet(mf, columns=["datetime", "close"])
             dt_series = pd.to_datetime(df["datetime"])
 
             expiry   = get_monthly_equity_expiry(year, m)
@@ -544,14 +540,14 @@ def _load_equity_stocks(target_stock=None):
                     if c in df.columns), None)
         if not col:
             continue
-        for _, row in df[df[col].notna()].iterrows():
-            name = str(row[col]).strip().upper()
+        for row in df[df[col].notna()].itertuples(index=False):
+            name = str(getattr(row, col)).strip().upper()
             if target_stock and name != target_stock.upper():
                 continue
             stocks.append({
                 "name": name,
                 "cap":  cap,
-                "strike_gap": int(row.get("strike_gap", 50) or 50),
+                "strike_gap": int(getattr(row, 'strike_gap', 50) or 50),
             })
     return stocks
 

@@ -140,10 +140,10 @@ def load_equity_stocks():
 
     for cap in CAP_CATEGORIES:
         if cap in xl.sheet_names:
-            df = xl.parse(cap)
+            df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
             
             # Normalize column names (strip + lower)
-            df.columns = [str(c).strip().lower() for c in df.columns]
+            df.columns = [str(c).strip().lower() for c in df.columns]  # type: ignore[assignment]
             
             # Try possible column name variations
             possible_names = ["stock_name", "stock name", "name", "symbol", "ticker", "scrip"]
@@ -161,7 +161,7 @@ def load_equity_stocks():
                 
             # Clean and extract valid stock names
             df_clean = df[df[stock_col].notna() & df[stock_col].astype(str).str.strip().ne('')]
-            valid = df_clean[stock_col].astype(str).str.strip().tolist()
+            valid = df_clean[stock_col].astype(str).str.strip().tolist()  # type: ignore[union-attr]
             
             stocks[cap] = valid
             print(f"  ✅ {cap}: {len(valid)} stocks loaded from column '{stock_col}'")

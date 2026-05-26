@@ -112,29 +112,32 @@ def build_monthly(index_key, year, month_from=1, month_to=12, skip_if_greeks=Fal
                   f"(Greeks already present, --skip-if-greeks active)")
             continue
 
-        frames = []
+        valid_paths = []
         for d in by_month[month_num]:
             week_label = f"WEEK{(d.day-1)//7 + 1}"
             daily_path = os.path.join(month_dir, week_label,
                                       f"{index_name}_DAILY_{week_label}_{d.strftime('%Y-%m-%d')}.parquet")
             if os.path.exists(daily_path):
-                frames.append(pd.read_parquet(daily_path))
+                valid_paths.append(daily_path)
 
-        if not frames:
+        if not valid_paths:
             print(f"  ⚠️  No data for {month_name} {year}")
             continue
 
-        df = pd.concat(frames, ignore_index=True)
+        # Batch read: PyArrow reads all files with parallel I/O in one call
+        table = pq.read_table(valid_paths)
+        df = table.to_pandas()
         df = df.sort_values(["datetime","strike_offset"]).reset_index(drop=True)
         os.makedirs(month_dir, exist_ok=True)
         df.to_parquet(out_file, index=False, engine="pyarrow", compression="snappy")
 
+        n_days     = len(valid_paths)
         size_mb    = os.path.getsize(out_file) / (1024 * 1024)
         has_greeks = _has_greek_cols(out_file)
         greek_note = "  [Greeks: ✅]" if has_greeks else "  [Greeks: ⚠️ — run add_greeks.py]"
 
         print(f"  ✅ {index_name}_M_{month_name}_{year}.parquet | "
-              f"{len(frames)} days | {len(df):,} rows | {size_mb:.1f} MB{greek_note}")
+              f"{n_days} days | {len(df):,} rows | {size_mb:.1f} MB{greek_note}")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -161,15 +164,17 @@ def build_weekly(index_key, year, skip_if_greeks=False):
                       f"(Greeks already present, --skip-if-greeks active)")
                 continue
 
-            frames = [
-                pd.read_parquet(os.path.join(week_path, f))
+            daily_files = [
+                os.path.join(week_path, f)
                 for f in os.listdir(week_path)
                 if f.startswith(f"{index_name}_DAILY_{week_name}_") and f.endswith(".parquet")
             ]
-            if not frames:
+            if not daily_files:
                 continue
 
-            df = pd.concat(frames, ignore_index=True)
+            # Batch read: PyArrow reads all files with parallel I/O
+            table = pq.read_table(daily_files)
+            df = table.to_pandas()
             df = df.sort_values(["datetime","strike_offset"]).reset_index(drop=True)
             df.to_parquet(out_file, index=False, engine="pyarrow", compression="snappy")
 
@@ -196,8 +201,8 @@ def load_equity_stock_list(target_stock=None):
             continue
         df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
         df.columns = [c.strip().lower() for c in df.columns]
-        for _, row in df[df["stock_name"].notna()].iterrows():
-            name = str(row["stock_name"]).strip().upper()
+        for row in df[df["stock_name"].notna()].itertuples(index=False):
+            name = str(getattr(row, "stock_name", "")).strip().upper()
             if target_stock and name != target_stock.upper():
                 continue
             result.append({"name": name, "cap": cap})
@@ -229,22 +234,27 @@ def build_equity_yearly(year, target_stock=None, skip_if_greeks=False):
             skipped += 1
             continue
 
-        frames = []
+        monthly_paths = []
         for m in range(1, 13):
             month_name = MONTHS[m]
             mf = os.path.join(year_dir, f"{stock['name']}_M_{month_name}_{year}.parquet")
             if os.path.exists(mf):
-                try:
-                    frames.append(pd.read_parquet(mf))
-                except Exception as e:
-                    print(f"  ⚠️  Could not read {os.path.basename(mf)}: {e}")
+                monthly_paths.append(mf)
 
-        if not frames:
+        if not monthly_paths:
             print(f"  ⚠️  {stock['name']} {year}: no monthly files found — skipped")
             skipped += 1
             continue
 
-        df = pd.concat(frames, ignore_index=True)
+        try:
+            # Batch read: PyArrow reads all monthly files with parallel I/O
+            table = pq.read_table(monthly_paths)
+            df = table.to_pandas()
+        except Exception as e:
+            print(f"  ⚠️  Could not read monthly files for {stock['name']} {year}: {e}")
+            skipped += 1
+            continue
+
         df = df.sort_values(["datetime","strike_offset"]).reset_index(drop=True)
         df.to_parquet(yearly_file, index=False, engine="pyarrow", compression="snappy")
 
@@ -253,7 +263,7 @@ def build_equity_yearly(year, target_stock=None, skip_if_greeks=False):
         greek_note = "  [Greeks: ✅]" if has_greeks else "  [Greeks: ⚠️ — run add_greeks.py]"
 
         print(f"  ✅ {stock['name']}_YEARLY_{year}.parquet | "
-              f"{len(frames)} months | {len(df):,} rows | {size_mb:.1f} MB{greek_note}")
+              f"{len(monthly_paths)} months | {len(df):,} rows | {size_mb:.1f} MB{greek_note}")
         built += 1
 
     print(f"\n  EQUITY {year} → Built: {built} | Skipped: {skipped}")

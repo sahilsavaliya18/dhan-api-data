@@ -77,10 +77,10 @@ def fetch_with_retry(url, payload, label):
 # ── PARSE TIMESTAMPS ────────────────────────────────────────
 def parse_timestamps(ts_list):
     ts = pd.to_numeric(pd.Series(ts_list), errors="coerce")
-    if ts.dropna().max() > 1e10:
-        dt = pd.to_datetime(ts, unit="ms", utc=True)
+    if ts.dropna().max() > 1e10:  # type: ignore[operator]
+        dt = pd.to_datetime(ts, unit="ms", utc=True)  # type: ignore[call-overload]
     else:
-        dt = pd.to_datetime(ts, unit="s", utc=True)
+        dt = pd.to_datetime(ts, unit="s", utc=True)  # type: ignore[call-overload]
     return dt.dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d %H:%M:%S")
 
 # ── BUILD DATAFRAME ─────────────────────────────────────────
@@ -197,8 +197,8 @@ def fetch_day(trade_date, index_key):
     ce_df = combined_long[combined_long["option_type"] == "CALL"].copy()
     pe_df = combined_long[combined_long["option_type"] == "PUT"].copy()
 
-    ce_df = ce_df.rename(columns=lambda x: x + "_CE" if x in ["open","high","low","close","volume","iv","oi"] else x)
-    pe_df = pe_df.rename(columns=lambda x: x + "_PE" if x in ["open","high","low","close","volume","iv","oi"] else x)
+    ce_df = ce_df.rename(columns=lambda x: x + "_CE" if x in ["open","high","low","close","volume","iv","oi"] else x)  # type: ignore[call-overload]
+    pe_df = pe_df.rename(columns=lambda x: x + "_PE" if x in ["open","high","low","close","volume","iv","oi"] else x)  # type: ignore[call-overload]
 
     combined = pd.merge(
         ce_df.drop(columns=["option_type"]),

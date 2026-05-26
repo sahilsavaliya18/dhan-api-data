@@ -229,8 +229,8 @@ def load_equity_stocks(security_master=None):
     for cap in CAP_CATEGORIES:
         if cap not in xl.sheet_names:
             continue
-        df = xl.parse(cap)
-        df.columns = [str(c).strip().lower() for c in df.columns]
+        df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
+        df.columns = [str(c).strip().lower() for c in df.columns]  # type: ignore[assignment]
 
         # Flexible column name detection (your improvement)
         possible  = ["stock_name", "stock name", "name", "symbol", "ticker", "stock"]
@@ -239,7 +239,7 @@ def load_equity_stocks(security_master=None):
             log.error(f"  ❌ Sheet {cap} missing stock column. Found: {list(df.columns)}")
             continue
 
-        df = df[df[stock_col].notna() & df[stock_col].astype(str).str.strip().ne("")].copy()
+        df = df[df[stock_col].notna() & df[stock_col].astype(str).str.strip().ne("")].copy()  # type: ignore[assignment]
         df[stock_col] = df[stock_col].astype(str).str.strip().str.upper()
 
         for _, row in df.iterrows():
@@ -247,7 +247,7 @@ def load_equity_stocks(security_master=None):
             gap  = int(row.get("strike_gap", 50) or 50)
             sid  = None
 
-            if "security_id" in row and pd.notna(row["security_id"]):
+            if "security_id" in row and pd.notna(row["security_id"]):  # type: ignore[arg-type]
                 try:
                     sid = int(row["security_id"])
                 except Exception:
@@ -322,8 +322,8 @@ def fetch_with_retry(payload, label):
 # ═══════════════════════════════════════════════════════════════
 def parse_timestamps(ts_list):
     ts   = pd.to_numeric(pd.Series(ts_list), errors="coerce")
-    unit = "ms" if ts.dropna().max() > 1e10 else "s"
-    dt   = pd.to_datetime(ts, unit=unit, utc=True)
+    unit = "ms" if ts.dropna().max() > 1e10 else "s"  # type: ignore[operator]
+    dt   = pd.to_datetime(ts, unit=unit, utc=True)  # type: ignore[call-overload]
     return dt.dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d %H:%M:%S")
 
 def build_df(data_dict, option_type, strike_value, atm_strike, expiry_date, stock):
@@ -519,8 +519,8 @@ def fetch_equity_day(stock, trade_date, monthly_expiry, expiry_flag="MONTH"):
     pe_df = combined_long[combined_long["option_type"] == "PUT"].copy()
 
     for col in ["open","high","low","close","volume","iv","oi"]:
-        ce_df = ce_df.rename(columns={col: f"{col}_CE"})
-        pe_df = pe_df.rename(columns={col: f"{col}_PE"})
+        ce_df = ce_df.rename(columns={col: f"{col}_CE"})  # type: ignore[call-overload]
+        pe_df = pe_df.rename(columns={col: f"{col}_PE"})  # type: ignore[call-overload]
 
     combined = pd.merge(
         ce_df.drop(columns=["option_type"]),

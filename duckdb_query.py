@@ -9,10 +9,10 @@
 #  │  2. fetch_index.py    → NIFTY/SENSEX options            │
 #  │     fetch_equity.py   → equity options                  │
 #  │  3. add_greeks.py     → enriches options with Greeks    │
-#  │  4. build_rollups.py  → options rollups                │
-#  │  5. fetch_futures.py  → index + equity futures         │
-#  │  6. verify_data.py    → verifies all data              │
-#  │  duckdb_query.py      ← YOU ARE HERE (use in analysis) │
+#  │  4. build_rollups.py  → options rollups                 │
+#  │  5. fetch_futures.py  → index + equity futures          │
+#  │  6. verify_data.py    → verifies all data               │
+#  │  duckdb_query.py      ← YOU ARE HERE (use in analysis)  │
 #  └─────────────────────────────────────────────────────────┘
 #
 #  ── OPTIONS (INDEX) ──────────────────────────────────────────
@@ -90,6 +90,30 @@ def _q(files):
 
 
 # ══════════════════════════════════════════════════════════════
+#  MODULE-LEVEL CACHES — avoid repeated filesystem scans
+# ══════════════════════════════════════════════════════════════
+_FILE_CACHE = {}
+_STOCK_CAP_CACHE = {}
+
+
+def _cached_glob(cache_key, pattern):
+    """Cache glob results. File list doesn't change mid-session."""
+    if cache_key not in _FILE_CACHE:
+        _FILE_CACHE[cache_key] = sorted(glob.glob(pattern))
+    return list(_FILE_CACHE[cache_key])   # return copy to prevent mutation
+
+
+def invalidate_cache():
+    """
+    Clear all cached file lists and stock lookups.
+    Call this after fetching new data (fetch_index/fetch_equity/fetch_futures)
+    to ensure new files are discovered.
+    """
+    _FILE_CACHE.clear()
+    _STOCK_CAP_CACHE.clear()
+
+
+# ══════════════════════════════════════════════════════════════
 #  OPTIONS — INDEX HELPERS
 # ══════════════════════════════════════════════════════════════
 def get_index_root(index_key):
@@ -108,7 +132,8 @@ def get_all_daily_files(index_key=None, years=None):
         for y in target_years:
             pattern = os.path.join(get_index_root(idx), "RAW", str(y), "*", "*",
                                    f"{INDEX_CONFIG[idx]['name']}_DAILY_*.parquet")
-            files.extend(glob.glob(pattern))
+            cache_key = f"idx_daily_{idx}_{y}"
+            files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -124,7 +149,8 @@ def get_all_monthly_files(index_key=None, years=None):
         for y in target_years:
             pattern = os.path.join(get_index_root(idx), "RAW", str(y), "*",
                                    f"{INDEX_CONFIG[idx]['name']}_M_*.parquet")
-            files.extend(glob.glob(pattern))
+            cache_key = f"idx_monthly_{idx}_{y}"
+            files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -240,20 +266,25 @@ def load_by_delta_range(index_key, from_date, to_date,
 #  OPTIONS — EQUITY HELPERS
 # ══════════════════════════════════════════════════════════════
 def search_equity_stock(stock_name):
-    """Return cap category for a stock, or None if not found."""
+    """Return cap category for a stock, or None if not found. Cached."""
     name = stock_name.upper()
+    if name in _STOCK_CAP_CACHE:
+        return _STOCK_CAP_CACHE[name]
     for cap in CAP_CATEGORIES:
         if os.path.exists(os.path.join(EQUITY_ROOT, cap, name)):
+            _STOCK_CAP_CACHE[name] = cap
             return cap
     if os.path.exists(STOCKS_EXCEL_PATH):
         xl = pd.ExcelFile(STOCKS_EXCEL_PATH)
         for cap in CAP_CATEGORIES:
             if cap in xl.sheet_names:
-                df = xl.parse(cap)
-                df.columns = [c.strip().lower() for c in df.columns]
+                df: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
+                df.columns = [c.strip().lower() for c in df.columns]  # type: ignore[assignment]
                 df["stock_name"] = df["stock_name"].str.strip().str.upper()
                 if name in df["stock_name"].values:
+                    _STOCK_CAP_CACHE[name] = cap
                     return cap
+    _STOCK_CAP_CACHE[name] = None
     return None
 
 
@@ -267,9 +298,9 @@ def get_equity_monthly_files(stock_name, years=None):
         yrs = [yrs]
     files = []
     for y in yrs:
-        files.extend(glob.glob(
-            os.path.join(EQUITY_ROOT, cap, name, str(y), f"{name}_M_*.parquet")
-        ))
+        cache_key = f"eq_monthly_{name}_{y}"
+        pattern = os.path.join(EQUITY_ROOT, cap, name, str(y), f"{name}_M_*.parquet")
+        files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -427,10 +458,10 @@ def get_futures_index_monthly_files(index_key, years=None):
         yrs = [yrs]
     files = []
     for y in yrs:
-        files.extend(glob.glob(
-            os.path.join(root, "RAW", str(y), "*",
+        cache_key = f"fut_idx_monthly_{index_key}_{y}"
+        pattern = os.path.join(root, "RAW", str(y), "*",
                          f"{index_key}_FUT_M_*.parquet")
-        ))
+        files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -442,10 +473,10 @@ def get_futures_index_daily_files(index_key, years=None):
         yrs = [yrs]
     files = []
     for y in yrs:
-        files.extend(glob.glob(
-            os.path.join(root, "RAW", str(y), "*",
+        cache_key = f"fut_idx_daily_{index_key}_{y}"
+        pattern = os.path.join(root, "RAW", str(y), "*",
                          f"{index_key}_FUT_????-??-??.parquet")
-        ))
+        files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -558,10 +589,10 @@ def get_futures_equity_monthly_files(stock_name, years=None):
         yrs = [yrs]
     files = []
     for y in yrs:
-        files.extend(glob.glob(
-            os.path.join(FUTURES_ROOT, "EQUITY", cap, name,
+        cache_key = f"fut_eq_monthly_{name}_{y}"
+        pattern = os.path.join(FUTURES_ROOT, "EQUITY", cap, name,
                          str(y), f"{name}_FUT_M_*.parquet")
-        ))
+        files.extend(_cached_glob(cache_key, pattern))
     return sorted([_fwd(f) for f in files])
 
 
@@ -760,8 +791,8 @@ if __name__ == "__main__":
         sample = None
         for cap in CAP_CATEGORIES:
             if cap in xl.sheet_names:
-                df_xl = xl.parse(cap)
-                df_xl.columns = [c.strip().lower() for c in df_xl.columns]
+                df_xl: pd.DataFrame = xl.parse(cap)  # type: ignore[assignment]
+                df_xl.columns = [c.strip().lower() for c in df_xl.columns]  # type: ignore[assignment]
                 valid = df_xl[df_xl["stock_name"].notna()]["stock_name"].tolist()
                 if valid:
                     sample = str(valid[0]).strip().upper()

@@ -413,18 +413,20 @@ def verify_futures_index_year(index_key, year):
                           f"{index_key}_FUT_M_{month_name}_{year}.parquet")
         if os.path.exists(mf):
             try:
-                df = pd.read_parquet(mf)
+                num_rows = pq.read_metadata(mf).num_rows
                 sz = os.path.getsize(mf) / (1024 * 1024)
-                sv = df["synthetic_future"].notna().sum() if "synthetic_future" in df.columns else 0
+                # Read only the columns we need
+                df = pd.read_parquet(mf, columns=["synthetic_future", "source"])
+                sv = int(df["synthetic_future"].notna().sum()) if "synthetic_future" in df.columns else 0
                 src = df["source"].iloc[0] if "source" in df.columns else "unknown"
-                total_rows += len(df)
+                total_rows += num_rows
                 total_size_mb += sz
                 synth_valid_total += sv
-                synth_total += len(df)
+                synth_total += num_rows
                 present.append({
                     "month": month_name, "month_num": m,
-                    "rows": len(df), "size_mb": round(sz, 3),
-                    "synth_pct": round(sv / len(df) * 100, 1) if len(df) > 0 else 0.0,
+                    "rows": num_rows, "size_mb": round(sz, 3),
+                    "synth_pct": round(sv / num_rows * 100, 1) if num_rows > 0 else 0.0,
                     "source": src,
                     "status": "✅",
                 })
