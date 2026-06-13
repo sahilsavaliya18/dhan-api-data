@@ -10,7 +10,7 @@ import sys
 import calendar
 import pandas as pd
 from datetime import date, timedelta
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, INDEX_CONFIG, ENABLE_NIFTY, ENABLE_SENSEX,
     ENABLE_EQUITY, FETCH_YEARS, EQUITY_EXPIRY_RULES, STOCKS_EXCEL_PATH
 )

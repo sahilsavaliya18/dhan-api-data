@@ -20,7 +20,7 @@
 import os
 import pandas as pd
 import pyarrow.parquet as pq
-from config import ROOT_DIR, STOCKS_EXCEL_PATH
+from dhan_pipeline.config import ROOT_DIR, STOCKS_EXCEL_PATH
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -128,7 +128,7 @@ def load_trading_calendar(year, source="equity"):
     if source == "equity":
         cal_path = os.path.join(EQUITY_ROOT, "METADATA", f"trading_days_{year}.csv")
     else:
-        from config import INDEX_CONFIG
+        from dhan_pipeline.config import INDEX_CONFIG
         index_name = INDEX_CONFIG[source]["name"]
         cal_path = os.path.join(ROOT_DIR, index_name, "METADATA", f"trading_days_{year}.csv")
 

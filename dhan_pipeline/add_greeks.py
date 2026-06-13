@@ -41,11 +41,11 @@ from scipy.optimize import brentq
 # ── Project root on path so config / setup_folders importable ─
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, INDEX_CONFIG, ENABLE_NIFTY, ENABLE_SENSEX,
     ENABLE_EQUITY, FETCH_YEARS, STOCKS_EXCEL_PATH,
 )
-from setup_folders import NSE_HOLIDAYS, get_monthly_equity_expiry as _base_get_monthly_expiry
+from dhan_pipeline.setup_folders import NSE_HOLIDAYS, get_monthly_equity_expiry as _base_get_monthly_expiry
 
 # ═══════════════════════════════════════════════════════════════
 #  CONSTANTS

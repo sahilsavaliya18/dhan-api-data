@@ -41,7 +41,7 @@ import os
 import sys
 import pandas as pd
 import pyarrow.parquet as pq
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, INDEX_CONFIG, ENABLE_NIFTY, ENABLE_SENSEX,
     ENABLE_EQUITY, FETCH_YEARS, STOCKS_EXCEL_PATH
 )

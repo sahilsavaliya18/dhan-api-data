@@ -12,7 +12,7 @@ import pandas as pd
 import numpy as np
 from datetime import date, timedelta
 from itertools import groupby
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, INDEX_CONFIG, ENABLE_NIFTY, ENABLE_SENSEX,
     FETCH_MODE, FETCH_YEARS, FETCH_START, FETCH_END,
     STRIKE_OFFSETS, INTERVAL, HEADERS,

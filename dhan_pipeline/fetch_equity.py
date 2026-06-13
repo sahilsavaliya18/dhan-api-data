@@ -24,7 +24,7 @@ import pandas as pd
 from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, HEADERS, FETCH_YEARS, FETCH_MODE, FETCH_START, FETCH_END,
     EQUITY_INTERVAL, EQUITY_STRIKE_OFFSETS,
     EQUITY_EXPIRY_RULES, STOCKS_EXCEL_PATH, SECURITY_MASTER_URL,
@@ -134,7 +134,7 @@ def is_complete(state, stock, year, month_num):
 # ═══════════════════════════════════════════════════════════════
 #  DATE HELPERS
 # ═══════════════════════════════════════════════════════════════
-from setup_folders import NSE_HOLIDAYS, get_trading_days
+from dhan_pipeline.setup_folders import NSE_HOLIDAYS, get_trading_days
 
 def get_equity_expiry_weekday(ref_date):
     for rule in EQUITY_EXPIRY_RULES:

@@ -17,8 +17,8 @@ import pandas as pd
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from config import ROOT_DIR, HEADERS, SECURITY_MASTER_URL
-from setup_folders import get_trading_days
+from dhan_pipeline.config import ROOT_DIR, HEADERS, SECURITY_MASTER_URL
+from dhan_pipeline.setup_folders import get_trading_days
 
 INTRADAY_URL         = "https://api.dhan.co/v2/charts/intraday"
 SECURITY_MASTER_FILE = os.path.join(ROOT_DIR, "dhan_security_master.csv")

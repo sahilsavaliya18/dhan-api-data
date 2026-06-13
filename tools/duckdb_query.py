@@ -58,7 +58,7 @@ import os
 import glob
 import duckdb
 import pandas as pd
-from config import (
+from dhan_pipeline.config import (
     ROOT_DIR, INDEX_CONFIG, ENABLE_NIFTY, ENABLE_SENSEX,
     ENABLE_EQUITY, FETCH_YEARS, STOCKS_EXCEL_PATH,
     FUTURES_CONFIG,

@@ -98,11 +98,52 @@ source  ← "synthetic" (all current data built from options)
 
 ---
 
+## Project Structure
+
+```text
+dhan-api-data/
+├── dhan_pipeline/             # Core pipeline logic
+│   ├── config.py              # User configurations
+│   ├── setup_folders.py       # Step 1
+│   ├── fetch_index.py         # Step 2a
+│   ├── fetch_equity.py        # Step 2b
+│   ├── fetch_futures.py       # Step 3
+│   ├── add_greeks.py          # Step 4
+│   ├── build_rollups.py       # Step 5
+│   └── verify_data.py         # Step 6
+│
+├── tools/                     # Utility and analysis scripts
+│   ├── duckdb_query.py        # Fast parquet querying
+│   ├── diagnose_futures.py    # Futures debugging
+│   └── fix_historical_strikes.py # Backfill script
+│
+├── main.py                    # Central CLI entry point
+├── config_template.py         # Template for new users
+├── STOCKS.xlsx                # Default stocks list
+└── requirements.txt
+```
+
+## Running the Pipeline
+
+The pipeline is managed via a central CLI runner `main.py`.
+
+```bash
+python main.py setup    # Step 1: Create folders and calendars
+python main.py index    # Step 2a: Fetch index options
+python main.py equity   # Step 2b: Fetch equity options
+python main.py futures  # Step 3: Fetch futures
+python main.py greeks   # Step 4: Add Greeks
+python main.py rollups  # Step 5: Build rollups
+python main.py verify   # Step 6: Verify data integrity
+```
+
+*(You can still run individual scripts inside `dhan_pipeline/` if preferred by using `python -m dhan_pipeline.fetch_index`)*
+
 ## Pipeline Architecture
 
 The pipeline has a strict execution order. Each script is idempotent — safe to re-run.
 
-```
+```text
 setup_folders.py
     │
     ├── Creates folder tree for all years/months/weeks
