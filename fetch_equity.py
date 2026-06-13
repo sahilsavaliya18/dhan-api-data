@@ -326,14 +326,22 @@ def parse_timestamps(ts_list):
     dt   = pd.to_datetime(ts, unit=unit, utc=True)  # type: ignore[call-overload]
     return dt.dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d %H:%M:%S")
 
-def build_df(data_dict, option_type, strike_value, atm_strike, expiry_date, stock):
+def build_df(data_dict, option_type, offset, expiry_date, stock):
     if not data_dict or "timestamp" not in data_dict or len(data_dict["timestamp"]) == 0:
         return None
     n = len(data_dict["timestamp"])
+
+    spot_series = pd.Series(data_dict.get("spot", [np.nan] * n))
+    strike_gap = stock["strike_gap"]
+
+    # Calculate atm_strike dynamically per row based on spot
+    atm_strike_series = (spot_series / strike_gap).round() * strike_gap
+    strike_series = atm_strike_series + (offset * strike_gap)
+
     df = pd.DataFrame({
         "datetime":    parse_timestamps(data_dict["timestamp"]),
-        "spot":        data_dict.get("spot",   [np.nan] * n),
-        "strike":      strike_value,
+        "spot":        spot_series,
+        "strike":      strike_series,
         "option_type": option_type,
         "open":        data_dict.get("open",   [np.nan] * n),
         "high":        data_dict.get("high",   [np.nan] * n),
@@ -345,8 +353,8 @@ def build_df(data_dict, option_type, strike_value, atm_strike, expiry_date, stoc
     })
     df["datetime_dt"]    = pd.to_datetime(df["datetime"])
     df["days_to_expiry"] = (pd.to_datetime(expiry_date) - df["datetime_dt"]).dt.days
-    df["atm_strike"]     = atm_strike
-    df["strike_offset"]  = round((strike_value - atm_strike) / stock["strike_gap"])
+    df["atm_strike"]     = atm_strike_series
+    df["strike_offset"]  = offset
     df.drop(columns=["datetime_dt"], inplace=True)
     return df
 
@@ -474,7 +482,6 @@ def fetch_equity_day(stock, trade_date, monthly_expiry, expiry_flag="MONTH"):
     # Now fetch all strikes using the working expiry_code
     all_frames = []
     for offset in EQUITY_STRIKE_OFFSETS:
-        strike_val = atm_strike + (offset * stock["strike_gap"])
         strike_key = "ATM" if offset == 0 else f"ATM{offset:+d}"
 
         for opt_type in ["CALL", "PUT"]:
@@ -494,7 +501,7 @@ def fetch_equity_day(stock, trade_date, monthly_expiry, expiry_flag="MONTH"):
             if resp and "data" in resp:
                 key  = "ce" if opt_type == "CALL" else "pe"
                 data = resp["data"].get(key, {})
-                df   = build_df(data, opt_type, strike_val, atm_strike, exp_str, stock)
+                df   = build_df(data, opt_type, offset, exp_str, stock)
                 if df is not None and not df.empty:
                     all_frames.append(df)
 

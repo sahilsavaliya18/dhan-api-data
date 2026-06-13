@@ -84,15 +84,23 @@ def parse_timestamps(ts_list):
     return dt.dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d %H:%M:%S")
 
 # ── BUILD DATAFRAME ─────────────────────────────────────────
-def build_df(data_dict, option_type, strike_value, atm_strike, expiry_date, index_key):
+def build_df(data_dict, option_type, offset, expiry_date, index_key):
     if not data_dict or "timestamp" not in data_dict or len(data_dict["timestamp"]) == 0:
         return None
 
     n = len(data_dict["timestamp"])
+    
+    spot_series = pd.Series(data_dict.get("spot", [np.nan] * n))
+    strike_gap = INDEX_CONFIG[index_key]["strike_gap"]
+    
+    # Calculate atm_strike dynamically per row
+    atm_strike_series = (spot_series / strike_gap).round() * strike_gap
+    strike_series = atm_strike_series + (offset * strike_gap)
+
     df = pd.DataFrame({
         "datetime": parse_timestamps(data_dict["timestamp"]),
-        "spot": data_dict.get("spot", [np.nan] * n),
-        "strike": strike_value,
+        "spot": spot_series,
+        "strike": strike_series,
         "option_type": option_type,
         "open": data_dict.get("open", [np.nan] * n),
         "high": data_dict.get("high", [np.nan] * n),
@@ -105,8 +113,8 @@ def build_df(data_dict, option_type, strike_value, atm_strike, expiry_date, inde
 
     df["datetime_dt"] = pd.to_datetime(df["datetime"])
     df["days_to_expiry"] = (pd.to_datetime(expiry_date) - df["datetime_dt"]).dt.days
-    df["atm_strike"] = atm_strike
-    df["strike_offset"] = (strike_value - atm_strike) // INDEX_CONFIG[index_key]["strike_gap"]
+    df["atm_strike"] = atm_strike_series
+    df["strike_offset"] = offset
     df.drop(columns=["datetime_dt"], inplace=True)
     return df
 
@@ -164,7 +172,6 @@ def fetch_day(trade_date, index_key):
     # Step 2: Fetch all 21 strikes
     url = "https://api.dhan.co/v2/charts/rollingoption"
     for offset in STRIKE_OFFSETS:
-        strike_val = atm_strike + (offset * INDEX_CONFIG[index_key]["strike_gap"])
         strike_key = "ATM" if offset == 0 else f"ATM{offset:+d}"
 
         for opt_type in ["CALL", "PUT"]:
@@ -180,7 +187,7 @@ def fetch_day(trade_date, index_key):
 
             key = "ce" if opt_type == "CALL" else "pe"
             data = resp["data"].get(key, {})
-            df = build_df(data, opt_type, strike_val, atm_strike, expiry_date, index_key)
+            df = build_df(data, opt_type, offset, expiry_date, index_key)
 
             if df is not None and not df.empty:
                 all_frames.append(df)

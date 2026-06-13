@@ -16,6 +16,10 @@ config.py
 secrets.py
 credentials.py
 
+# One-time utility scripts (not part of the pipeline)
+fix_historical_strikes.py
+your_file.csv
+
 
 # ── DATA FOLDERS ─────────────────────────────────────────────
 # Your actual parquet data — can be hundreds of GB.

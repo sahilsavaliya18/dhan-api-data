@@ -51,6 +51,7 @@ Retail traders and quant researchers working with Indian derivatives face a spec
 | Roll gaps in continuous futures series | Roll calendar CSVs with `ratio_adj_factor` for back-adjustment |
 | NSE holiday calendar causes wrong expiry dates | Full 2021–2026 NSE holiday set hardcoded; expiry logic tested against actual settlement dates |
 | Post-expiry rows assigned wrong contract | DTE fix in `add_greeks.py` — rolls to next month's expiry after expiry date |
+| ATM strike drifts within trading day but was stored as static | Dynamic per-row `atm_strike` and `strike` recalculation from spot price (v5.3) |
 | Crash recovery for long multi-day fetches | Per-day temp files + state JSON; resumes exactly where interrupted |
 | No way to verify data completeness | `verify_data.py` — unified report across options, Greeks, and futures |
 
@@ -112,6 +113,7 @@ setup_folders.py
          │       1-min options                5-min options
          │       weekly expiry               monthly expiry
          │       daily parquets              temp → monthly parquets
+         │       dynamic ATM per row         dynamic ATM per row
          │
          ▼
     add_greeks.py
@@ -378,6 +380,11 @@ python verify_data.py --greeks     # Greeks coverage detail
 
 **Solution:** Greeks validation uses four independent checks instead: delta bounds (`[0,1]` for calls, `[-1,0]` for puts), ATM delta proximity (~0.5), OTM/ITM monotonicity, and gamma positivity. Put-call parity is explicitly documented as invalid for this dataset.
 
+### 9. Rolling API Returns Dynamic ATM — Strike Labels Were Static
+**Challenge:** Dhan's `rollingoption` API is dynamic — when you request `"ATM"`, it evaluates the at-the-money strike at **each candle timestamp**, not just once. The fetch scripts were computing `atm_strike` from the first minute's spot price (e.g. 09:15 AM) and applying it as a constant to all 375 minutes. By 10:00 AM, if spot moved 200 points, the `strike` column was wrong — it labeled the 23800 option as 23600.
+
+**Solution:** `build_df()` in both `fetch_index.py` and `fetch_equity.py` now calculates `atm_strike` and `strike` dynamically per row: `atm_strike[i] = round(spot[i] / strike_gap) * strike_gap`. The `strike_offset` column remains a constant integer (the offset requested from the API), while `strike` and `atm_strike` vary row-by-row tracking the actual spot price.
+
 ---
 
 ## Critical Considerations Before Building Something Like This
@@ -477,6 +484,31 @@ MIT License — see `LICENSE` file for details.
 ---
 
 ## Changelog
+
+### v5.3 — Dynamic ATM Strike Fix (2026-06-13)
+
+Critical data correctness fix: `atm_strike` and `strike` columns are now computed **per row** from the spot price, not once per day from the first minute.
+
+#### Bug Fix
+
+| Issue | Impact | Fix |
+|---|---|---|
+| `atm_strike` was static (first minute's value for entire day) | `strike` column mislabeled options after spot moved ≥1 strike gap | `atm_strike` and `strike` now computed per-row from `spot` |
+| `synthetic_future` used wrong `strike` | Futures series had small errors proportional to spot drift | Recalculated as `close_CE - close_PE + dynamic_strike` |
+
+#### Files Modified
+
+| File | Change |
+|---|---|
+| `fetch_index.py` | `build_df()` now accepts `offset` (int) instead of static `strike_value`/`atm_strike`. Calculates dynamic series from `spot`. |
+| `fetch_equity.py` | Same change — `build_df()` uses per-row dynamic calculation. Static `strike_val` variable removed from fetch loop. |
+
+#### Result
+- Backfill of existing data: **2,762 files scanned, 2,725 modified, 37.5M rows corrected** in 136s
+- `strike` and `atm_strike` now track spot price minute-by-minute
+- All future fetches produce correct dynamic values
+
+---
 
 ### v5.2 — Pipeline Performance Optimization (2026-05-26)
 
