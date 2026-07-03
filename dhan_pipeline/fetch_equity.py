@@ -32,13 +32,8 @@ from dhan_pipeline.config import (
     MAX_RETRIES, RETRY_DELAY, REQUEST_DELAY
 )
 
-# ── CONSTANTS ─────────────────────────────────────────────────
-MONTHS = {
-    1: "JANUARY",  2: "FEBRUARY", 3: "MARCH",    4: "APRIL",
-    5: "MAY",      6: "JUNE",     7: "JULY",     8: "AUGUST",
-    9: "SEPTEMBER",10: "OCTOBER", 11: "NOVEMBER",12: "DECEMBER"
-}
-CAP_CATEGORIES    = ["LARGE_CAP", "MID_CAP", "SMALL_CAP"]
+# ── CONSTANTS (imported from shared_utils — single source of truth) ───
+from dhan_pipeline.shared_utils import MONTHS, CAP_CATEGORIES
 EQUITY_ROOT       = os.path.join(ROOT_DIR, "EQUITY")
 STATE_FILE        = os.path.join(ROOT_DIR, "equity_fetch_state.json")
 LOG_FILE          = os.path.join(ROOT_DIR, "equity_fetch_log.txt")
@@ -62,13 +57,29 @@ log = logging.getLogger(__name__)
 #  RATE LIMITER
 # ═══════════════════════════════════════════════════════════════
 class RateLimiter:
-    def __init__(self):
+    def __init__(self, state_file=None):
         self._lock         = threading.Lock()
         self._daily_count  = 0
         self._session_date = date.today()
         self._last_call    = 0.0
         self._min_interval = 1.0 / MAX_REQ_PER_SECOND
         self._paused       = False
+
+        # Restore daily count from persisted state (crash recovery)
+        # WHY: If the script crashes at 17,500 requests and restarts,
+        # without this fix the counter resets to 0 and risks exceeding
+        # the 20K daily API cap — which could get the account banned.
+        if state_file and os.path.exists(state_file):
+            try:
+                with open(state_file, "r") as f:
+                    state = json.load(f)
+                if state.get("session_date") == str(self._session_date):
+                    self._daily_count = state.get("daily_count", 0)
+                    if self._daily_count > 0:
+                        log.info(f"🔄 Restored daily count: {self._daily_count:,} "
+                                 f"(from previous run today)")
+            except Exception:
+                pass
 
     def acquire(self):
         with self._lock:
@@ -99,7 +110,7 @@ class RateLimiter:
     def paused(self):
         with self._lock: return self._paused
 
-RATE = RateLimiter()
+RATE = RateLimiter(state_file=STATE_FILE)
 
 # ═══════════════════════════════════════════════════════════════
 #  STATE MANAGEMENT
@@ -179,15 +190,24 @@ def download_security_master():
     if _security_master_cache is not None:
         return _security_master_cache
 
+    # Check local cache — re-download if older than 7 days
+    # WHY: New stocks added to NSE won't have security IDs in a stale cache.
+    # Without this check, the cache lives forever and new stocks fail silently.
     if os.path.exists(SECURITY_MASTER_FILE):
-        try:
-            log.info("📂 Loading Security Master from local cache...")
-            df = pd.read_csv(SECURITY_MASTER_FILE, low_memory=False)
-            _security_master_cache = df
-            log.info(f"   ✅ Loaded {len(df):,} rows from cache")
-            return df
-        except Exception:
-            log.warning("   Local cache corrupt, downloading fresh...")
+        file_age_days = (date.today() - date.fromtimestamp(
+            os.path.getmtime(SECURITY_MASTER_FILE)
+        )).days
+        if file_age_days > 7:
+            log.info(f"📂 Security Master is {file_age_days} days old — refreshing...")
+        else:
+            try:
+                log.info("📂 Loading Security Master from local cache...")
+                df = pd.read_csv(SECURITY_MASTER_FILE, low_memory=False)
+                _security_master_cache = df
+                log.info(f"   ✅ Loaded {len(df):,} rows from cache ({file_age_days}d old)")
+                return df
+            except Exception:
+                log.warning("   Local cache corrupt, downloading fresh...")
 
     log.info("📥 Downloading Dhan Security Master...")
     try:

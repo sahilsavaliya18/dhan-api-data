@@ -19,11 +19,7 @@ from dhan_pipeline.config import (
     MAX_RETRIES, RETRY_DELAY, REQUEST_DELAY
 )
 
-MONTHS = {
-    1: "JANUARY", 2: "FEBRUARY", 3: "MARCH", 4: "APRIL",
-    5: "MAY", 6: "JUNE", 7: "JULY", 8: "AUGUST",
-    9: "SEPTEMBER", 10: "OCTOBER", 11: "NOVEMBER", 12: "DECEMBER"
-}
+from dhan_pipeline.shared_utils import MONTHS
 
 def get_week_label(dt):
     week_num = (dt.day - 1) // 7 + 1
@@ -211,8 +207,30 @@ def fetch_day(trade_date, index_key):
         ce_df.drop(columns=["option_type"]),
         pe_df.drop(columns=["option_type", "spot"]),
         on=["datetime", "strike", "atm_strike", "strike_offset", "days_to_expiry"],
-        how="inner"
+        how="outer"   # FIXED: was "inner", silently dropped strikes where only CE or PE had data
     )
+
+    # Fill missing side columns with NaN/0 — honest representation of illiquid strikes
+    for col in ["open_CE","high_CE","low_CE","close_CE","volume_CE","iv_CE","oi_CE"]:
+        if col not in combined.columns:
+            combined[col] = np.nan
+    for col in ["open_PE","high_PE","low_PE","close_PE","volume_PE","iv_PE","oi_PE"]:
+        if col not in combined.columns:
+            combined[col] = np.nan
+
+    # spot may be NaN on PE-only rows — forward fill within same strike
+    if "spot" in combined.columns:
+        combined["spot"] = combined.groupby("strike")["spot"].transform(
+            lambda x: x.ffill().bfill()
+        )
+
+    # Data availability flag — use this in backtests to filter rows
+    #   "BOTH"    → CE and PE both present  → safe for all dual-leg strategies
+    #   "CE_ONLY" → only CE has data        → PE was illiquid or not listed by NSE
+    #   "PE_ONLY" → only PE has data        → CE was illiquid or not listed by NSE
+    combined["data_availability"] = "BOTH"
+    combined.loc[combined["close_CE"].isna(), "data_availability"] = "PE_ONLY"
+    combined.loc[combined["close_PE"].isna(), "data_availability"] = "CE_ONLY"
 
     combined["pcr"] = np.where(combined["oi_CE"] > 0, combined["oi_PE"] / combined["oi_CE"], np.nan)
     combined["synthetic_future"] = combined["close_CE"] - combined["close_PE"] + combined["strike"]

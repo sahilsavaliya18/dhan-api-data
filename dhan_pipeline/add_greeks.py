@@ -30,6 +30,7 @@
 
 import os
 import sys
+import csv
 import glob
 import logging
 import numpy as np
@@ -50,18 +51,51 @@ from dhan_pipeline.setup_folders import NSE_HOLIDAYS, get_monthly_equity_expiry 
 # ═══════════════════════════════════════════════════════════════
 #  CONSTANTS
 # ═══════════════════════════════════════════════════════════════
-RISK_FREE_RATE = 0.10          # 10% flat across all years
+RISK_FREE_RATE_DEFAULT = 0.07  # fallback if CSV missing (approximate 2023-2024 avg)
+
+# ── Load time-varying risk-free rates from CSV ────────────────
+_RF_RATES = None
+
+def load_risk_free_rates():
+    """
+    Load quarterly risk-free rates from CSV. Cached after first call.
+    File: dhan_pipeline/risk_free_rates.csv
+    Source: India 91-day T-bill yield (RBI DBIE), quarterly averages.
+    """
+    global _RF_RATES
+    if _RF_RATES is not None:
+        return _RF_RATES
+    csv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "risk_free_rates.csv")
+    if not os.path.exists(csv_path):
+        log.warning(f"⚠️  risk_free_rates.csv not found — using flat {RISK_FREE_RATE_DEFAULT*100:.0f}%")
+        _RF_RATES = []
+        return _RF_RATES
+    rates = []
+    with open(csv_path, "r") as f:
+        for row in csv.DictReader(f):
+            rates.append({
+                "from": date.fromisoformat(row["from_date"]),
+                "to":   date.fromisoformat(row["to_date"]),
+                "rate": float(row["rate"]),
+            })
+    _RF_RATES = sorted(rates, key=lambda r: r["from"])
+    log.info(f"📈 Loaded {len(_RF_RATES)} risk-free rate periods from CSV")
+    return _RF_RATES
+
+
+def get_risk_free_rate(trade_date):
+    """Look up risk-free rate for a given date. Falls back to default."""
+    rates = load_risk_free_rates()
+    for r in rates:
+        if r["from"] <= trade_date <= r["to"]:
+            return r["rate"]
+    return RISK_FREE_RATE_DEFAULT
 MAX_SIGMA      = 2.0           # 200% — beyond this Greeks = NaN
 MIN_T          = 0.5 / 365.0  # half-day floor for expiry day (T=0)
 MIN_PRICE      = 0.50          # minimum option price to attempt IV back-calc
 
-MONTHS = {
-    1: "JANUARY",  2: "FEBRUARY", 3: "MARCH",    4: "APRIL",
-    5: "MAY",      6: "JUNE",     7: "JULY",     8: "AUGUST",
-    9: "SEPTEMBER",10: "OCTOBER", 11: "NOVEMBER",12: "DECEMBER"
-}
-MONTHS_REV     = {v: k for k, v in MONTHS.items()}   # "APRIL" → 4
-CAP_CATEGORIES = ["LARGE_CAP", "MID_CAP", "SMALL_CAP"]
+# ── Constants (imported from shared_utils — single source of truth) ───
+from dhan_pipeline.shared_utils import MONTHS, MONTHS_REV, CAP_CATEGORIES
 EQUITY_ROOT    = os.path.join(ROOT_DIR, "EQUITY")
 LOG_FILE       = os.path.join(ROOT_DIR, "add_greeks_log.txt")
 
@@ -129,6 +163,9 @@ def bsm_put_price(S, K, T, r, sigma):
 def bsm_greeks_vectorized(S, K, T, r, sigma):
     """
     Compute BSM Greeks for numpy arrays. Gamma is identical for CE and PE.
+
+    Parameters:
+        r : scalar or array — risk-free rate (now time-varying, was fixed 10%)
 
     Returns:
         call_delta : N(d1)          range [0, 1]
@@ -296,7 +333,7 @@ def implied_vol_vectorized(market_price, S, K, T, r, is_call):
 # ═══════════════════════════════════════════════════════════════
 #  SIGMA RESOLVER — handles stored IV + back-calculation
 # ═══════════════════════════════════════════════════════════════
-def resolve_sigma_array(df, T_arr, price_col, iv_col, option_type):
+def resolve_sigma_array(df, T_arr, price_col, iv_col, option_type, r=None):
     """
     Build a sigma array (decimal) for one option leg.
 
@@ -306,10 +343,15 @@ def resolve_sigma_array(df, T_arr, price_col, iv_col, option_type):
          vectorized Newton-Raphson (replaces old per-row brentq loop)
       3. Otherwise → NaN
 
+    Parameters:
+        r : risk-free rate (scalar). If None, uses RISK_FREE_RATE_DEFAULT.
+
     Returns:
         sigma_arr    : numpy float array
         backcalc_n   : number of rows where back-calculation was used
     """
+    if r is None:
+        r = RISK_FREE_RATE_DEFAULT
     n        = len(df)
     sigma    = np.full(n, np.nan)
     iv_raw   = df[iv_col].values.astype(float)
@@ -337,7 +379,7 @@ def resolve_sigma_array(df, T_arr, price_col, iv_col, option_type):
         is_call = np.full(len(bc_idx), option_type == "CALL")
         solved = implied_vol_vectorized(
             price[bc_idx], S[bc_idx], K[bc_idx], T_arr[bc_idx],
-            RISK_FREE_RATE, is_call
+            r, is_call
         )
         valid      = ~np.isnan(solved)
         sigma[bc_idx[valid]] = solved[valid]
@@ -348,17 +390,21 @@ def resolve_sigma_array(df, T_arr, price_col, iv_col, option_type):
 # ═══════════════════════════════════════════════════════════════
 #  GREEK COMPUTATION — operates on a full DataFrame
 # ═══════════════════════════════════════════════════════════════
-def compute_greeks(df, T_arr, sigma_CE, sigma_PE):
+def compute_greeks(df, T_arr, sigma_CE, sigma_PE, r=None):
     """
     Vectorized Greek computation. NaN propagates naturally where
     sigma or T is invalid.
 
+    Parameters:
+        r : risk-free rate (scalar). If None, uses RISK_FREE_RATE_DEFAULT.
+
     Returns dict of 4 numpy arrays:
         call_DELTA, call_GAMMA, put_DELTA, put_GAMMA
     """
+    if r is None:
+        r = RISK_FREE_RATE_DEFAULT
     S = df["spot"].values.astype(float)
     K = df["strike"].values.astype(float)
-    r = RISK_FREE_RATE
     n = len(df)
 
     call_delta = np.full(n, np.nan)
@@ -429,12 +475,18 @@ def process_equity_monthly(filepath, year, month_num):
     dte   = df["days_to_expiry"].values.astype(float)
     T_arr = np.where(dte <= 0, MIN_T, dte / 365.0)
 
+    # ── Risk-free rate — time-varying per trade date ────────────
+    # Use the median trade date for the month as lookup key
+    # (rate is quarterly, so all days in a month share the same rate)
+    median_date = sorted(df["_td"].unique())[len(df["_td"].unique()) // 2]
+    r = get_risk_free_rate(median_date)
+
     # ── Sigma arrays ────────────────────────────────────────────
-    sigma_CE, bc_ce = resolve_sigma_array(df, T_arr, "close_CE", "iv_CE", "CALL")
-    sigma_PE, bc_pe = resolve_sigma_array(df, T_arr, "close_PE", "iv_PE", "PUT")
+    sigma_CE, bc_ce = resolve_sigma_array(df, T_arr, "close_CE", "iv_CE", "CALL", r=r)
+    sigma_PE, bc_pe = resolve_sigma_array(df, T_arr, "close_PE", "iv_PE", "PUT", r=r)
 
     # ── Greek columns ───────────────────────────────────────────
-    greeks = compute_greeks(df, T_arr, sigma_CE, sigma_PE)
+    greeks = compute_greeks(df, T_arr, sigma_CE, sigma_PE, r=r)
     for col, vals in greeks.items():
         df[col] = vals
 
@@ -442,6 +494,7 @@ def process_equity_monthly(filepath, year, month_num):
     df.drop(columns=["_td", "_expiry"], inplace=True)
 
     df.to_parquet(filepath, index=False, engine="pyarrow", compression="snappy")
+    log.info(f"      Risk-free rate used: {r*100:.1f}% (for {median_date})")
     return len(df), bc_ce, bc_pe
 
 
@@ -517,10 +570,19 @@ def process_index_daily(filepath):
     dte   = df["days_to_expiry"].values.astype(float)
     T_arr = np.where(dte <= 0, MIN_T, dte / 365.0)
 
-    sigma_CE, bc_ce = resolve_sigma_array(df, T_arr, "close_CE", "iv_CE", "CALL")
-    sigma_PE, bc_pe = resolve_sigma_array(df, T_arr, "close_PE", "iv_PE", "PUT")
+    # ── Risk-free rate — extract trade date from filename or data ──
+    # Daily index files contain a single date; extract it for rate lookup
+    try:
+        trade_dates = pd.to_datetime(df["datetime"]).dt.date.unique()
+        trade_date = trade_dates[0]
+    except Exception:
+        trade_date = date.today()
+    r = get_risk_free_rate(trade_date)
 
-    greeks = compute_greeks(df, T_arr, sigma_CE, sigma_PE)
+    sigma_CE, bc_ce = resolve_sigma_array(df, T_arr, "close_CE", "iv_CE", "CALL", r=r)
+    sigma_PE, bc_pe = resolve_sigma_array(df, T_arr, "close_PE", "iv_PE", "PUT", r=r)
+
+    greeks = compute_greeks(df, T_arr, sigma_CE, sigma_PE, r=r)
     for col, vals in greeks.items():
         df[col] = vals
 
@@ -565,7 +627,7 @@ def process_index(index_key, years):
 
 def _rebuild_index_monthly(index_name, index_root, year):
     """Rebuild monthly rollup parquets after daily files are updated."""
-    from setup_folders import get_trading_days
+    from dhan_pipeline.setup_folders import get_trading_days
     raw_year     = os.path.join(index_root, "RAW", str(year))
     trading_days = get_trading_days(year)
     by_month     = {}
@@ -733,7 +795,7 @@ if __name__ == "__main__":
     print("=" * 75)
     print("  ADD BSM GREEKS  —  call_DELTA  call_GAMMA  put_DELTA  put_GAMMA")
     print("=" * 75)
-    print(f"  Risk-free rate : {RISK_FREE_RATE*100:.0f}%  (fixed)")
+    print(f"  Risk-free rate : time-varying from risk_free_rates.csv (fallback: {RISK_FREE_RATE_DEFAULT*100:.0f}%)")
     print(f"  Dividend yield : 0%")
     print(f"  Max sigma cap  : {MAX_SIGMA*100:.0f}%  (beyond → NaN)")
     print(f"  T floor        : {MIN_T:.5f}  (expiry-day half-day approximation)")

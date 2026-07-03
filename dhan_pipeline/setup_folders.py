@@ -15,13 +15,8 @@ from dhan_pipeline.config import (
     ENABLE_EQUITY, FETCH_YEARS, EQUITY_EXPIRY_RULES, STOCKS_EXCEL_PATH
 )
 
-MONTHS = {
-    1: "JANUARY", 2: "FEBRUARY", 3: "MARCH", 4: "APRIL",
-    5: "MAY", 6: "JUNE", 7: "JULY", 8: "AUGUST",
-    9: "SEPTEMBER", 10: "OCTOBER", 11: "NOVEMBER", 12: "DECEMBER"
-}
-
-CAP_CATEGORIES = ["LARGE_CAP", "MID_CAP", "SMALL_CAP"]
+# ── Constants (imported from shared_utils — single source of truth) ───
+from dhan_pipeline.shared_utils import MONTHS, CAP_CATEGORIES
 
 def get_week_label(dt):
     return f"WEEK{(dt.day - 1) // 7 + 1}"
@@ -58,19 +53,26 @@ NSE_HOLIDAYS = {
         date(2025, 10, 2), date(2025, 10, 24), date(2025, 10, 25), date(2025, 11, 5),
         date(2025, 12, 25),
     },
-    # ── 2026 holidays added ──────────────────────────────────
+    # ── 2026 holidays — verified from official NSE circular ────
+    # Source: NSE Circular, nseindia.com trading holidays 2026
+    # Note: Mahashivratri (Feb 15) and Independence Day (Aug 15)
+    #       fall on weekends in 2026 — NOT trading holidays.
     2026: {
+        date(2026, 1, 15),   # Municipal Corporation Election (Maharashtra)
         date(2026, 1, 26),   # Republic Day
-        date(2026, 2, 17),   # Mahashivratri
-        date(2026, 3, 6),    # Holi
-        date(2026, 3, 27),   # Good Friday
-        date(2026, 4, 14),   # Dr. Ambedkar Jayanti
+        date(2026, 3, 3),    # Holi
+        date(2026, 3, 26),   # Shri Ram Navami
+        date(2026, 3, 31),   # Shri Mahavir Jayanti
+        date(2026, 4, 3),    # Good Friday
+        date(2026, 4, 14),   # Dr. Baba Saheb Ambedkar Jayanti
         date(2026, 5, 1),    # Maharashtra Day
-        date(2026, 8, 15),   # Independence Day
-        date(2026, 8, 27),   # Ganesh Chaturthi
-        date(2026, 10, 2),   # Gandhi Jayanti
-        date(2026, 10, 19),  # Diwali (Laxmi Pujan)
-        date(2026, 11, 16),  # Gurunanak Jayanti
+        date(2026, 5, 28),   # Bakri Id
+        date(2026, 6, 26),   # Muharram
+        date(2026, 9, 14),   # Ganesh Chaturthi
+        date(2026, 10, 2),   # Mahatma Gandhi Jayanti
+        date(2026, 10, 20),  # Dussehra
+        date(2026, 11, 10),  # Diwali-Balipratipada
+        date(2026, 11, 24),  # Prakash Gurpurb Sri Guru Nanak Dev
         date(2026, 12, 25),  # Christmas
     },
 }

@@ -1,9 +1,19 @@
+# ============================================================
+#  organize_project.py — ONE-TIME MIGRATION SCRIPT (DEPRECATED)
+#
+#  This script was used ONCE to reorganize files into the
+#  dhan_pipeline/ package structure. It is NOT part of the
+#  regular pipeline and should NOT be run again.
+#
+#  Kept in repo for historical reference only.
+# ============================================================
+
 import os
 import shutil
 import re
 
 # ── 1. DEFINITIONS ──────────────────────────────────────────────
-BASE_DIR = r"d:\OneDrive\Desktop\pinecode rsi\PYTHON AUTOMATE\DHAN_DATA\FETCH_v5"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PIPELINE_DIR = os.path.join(BASE_DIR, "dhan_pipeline")
 TOOLS_DIR = os.path.join(BASE_DIR, "tools")
 

@@ -138,3 +138,26 @@ def load_trading_calendar(year, source="equity"):
     cal = pd.read_csv(cal_path)
     _CALENDAR_CACHE[cache_key] = cal
     return cal
+
+
+# ═══════════════════════════════════════════════════════════════
+#  DISK SPACE CHECK — prevents mid-fetch data corruption
+# ═══════════════════════════════════════════════════════════════
+def check_disk_space(path, min_gb=20):
+    """
+    Check if the drive containing `path` has at least `min_gb` GB free.
+    Returns (ok: bool, free_gb: float).
+
+    WHY THIS EXISTS:
+      The pipeline generates 50–200 GB of parquet data. Running out of
+      disk space mid-write can corrupt parquet files irreversibly.
+      Call this at the start of any fetch script.
+    """
+    import shutil
+    try:
+        total, used, free = shutil.disk_usage(os.path.abspath(path))
+        free_gb = free / (1024 ** 3)
+        return free_gb >= min_gb, free_gb
+    except Exception:
+        return True, 0.0  # can't check → assume OK
+

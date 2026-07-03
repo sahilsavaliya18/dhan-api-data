@@ -8,6 +8,7 @@
 # config.py contains your Dhan access-token and client-id.
 # NEVER commit this file. Use config_template.py instead.
 config.py
+dhan_pipeline/config.py
 
 # If you use a .env file for credentials
 .env
@@ -133,6 +134,7 @@ nosetests.xml
 coverage.xml
 *.cover
 .hypothesis/
+tests/debug_*.py
 
 
 # ── TEMP / SCRATCH FILES ──────────────────────────────────────
